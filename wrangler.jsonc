@@ -1,0 +1,10 @@
+// Cloudflare Workers 靜態網站設定（aix-final-project.ej-chen.com）
+// 推送到 main 後 Cloudflare 會自動部署；不需要建置指令。
+{
+  "name": "aix-final-project",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./",
+    "not_found_handling": "404-page"
+  }
+}
