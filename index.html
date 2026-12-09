@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>魚你無關</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="app"></main>
+  <p id="loading">載入中…</p>
+
+  <script>
+    // 依序載入函式庫：先找本機 vendor/（npm run vendor 下載，展場離線用），
+    // 找不到再改用 CDN。全部載入後才啟動 js/main.js。
+    (function () {
+      var LIBS = [
+        ['vendor/p5.min.js', 'https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js'],
+        ['vendor/tf.min.js', 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js'],
+        ['vendor/teachablemachine-pose.min.js', 'https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8.6/dist/teachablemachine-pose.min.js'],
+      ];
+
+      function load(src) {
+        return new Promise(function (resolve, reject) {
+          var s = document.createElement('script');
+          s.src = src;
+          s.onload = resolve;
+          s.onerror = reject;
+          document.head.appendChild(s);
+        });
+      }
+
+      LIBS.reduce(function (chain, pair) {
+        return chain.then(function () {
+          return load(pair[0]).catch(function () { return load(pair[1]); });
+        });
+      }, Promise.resolve())
+        .catch(function (err) {
+          console.error('[index] library failed to load', err);
+        })
+        .then(function () {
+          document.getElementById('loading').remove();
+          var m = document.createElement('script');
+          m.type = 'module';
+          m.src = 'js/main.js';
+          document.body.appendChild(m);
+        });
+    })();
+  </script>
+</body>
+</html>

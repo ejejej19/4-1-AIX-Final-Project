@@ -1,0 +1,12 @@
+{
+  "name": "yu-ni-wu-guan",
+  "version": "0.1.0",
+  "private": true,
+  "description": "魚你無關 — 體感摸魚遊戲（Teachable Machine + p5.js）",
+  "type": "module",
+  "scripts": {
+    "start": "npx --yes http-server@14.1.1 -c-1 -p 5500 -o",
+    "test": "node --test \"tests/*.test.js\"",
+    "vendor": "node tools/vendor.mjs"
+  }
+}
