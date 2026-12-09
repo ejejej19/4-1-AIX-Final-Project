@@ -15,11 +15,12 @@ export const ACTIONS = Object.freeze({
 });
 
 // type: 'slack' = 摸魚加分動作, 'work' = 工作動作, 'idle' = 無動作
+// hint: 完整動作說明（動作測試畫面）；cue: 精簡版（關卡右下角任務面板）
 export const ACTION_META = Object.freeze({
-  stretch: { label: '伸懶腰', type: 'slack', hint: '雙手舉過頭', pointsPerSecond: 10, key: '1' },
-  snack:   { label: '偷吃零食', type: 'slack', hint: '手靠近嘴巴', pointsPerSecond: 10, key: '2' },
-  typing:  { label: '打字', type: 'work', hint: '雙手平放在前方同一高度，手指有動作', pointsPerSecond: 0, key: '3' },
-  phone:   { label: '講電話', type: 'work', hint: '單手貼在耳邊', pointsPerSecond: 0, key: '4' },
+  stretch: { label: '伸懶腰', type: 'slack', hint: '雙手舉過頭', cue: '雙手舉過頭', pointsPerSecond: 10, key: '1' },
+  snack:   { label: '偷吃零食', type: 'slack', hint: '手靠近嘴巴', cue: '單手靠近嘴巴', pointsPerSecond: 10, key: '2' },
+  typing:  { label: '打字', type: 'work', hint: '雙手平放在前方同一高度，手指有動作', cue: '雙手平放前方、手指動', pointsPerSecond: 0, key: '3' },
+  phone:   { label: '講電話', type: 'work', hint: '單手貼在耳邊', cue: '單手貼在耳邊', pointsPerSecond: 0, key: '4' },
   idle:    { label: '無動作', type: 'idle', hint: '自然站好', pointsPerSecond: 0, key: '0' },
 });
 
@@ -57,9 +58,17 @@ export const CANVAS = Object.freeze({ width: 1280, height: 720 });
 
 // ---- 階段時間（秒）-----------------------------------------
 export const TIMING = Object.freeze({
-  calibration: 10, // 使用者動作測試
   story: 10,       // 故事背景說明
   ending: 10,      // 結局畫面，結束後自動回到標題
+});
+
+// ---- 使用者動作測試 -----------------------------------------
+// 沒有時間限制：玩家要把 actions 裡的每個動作都做出來、被正確偵測到，才會進入下一步。
+export const CALIBRATION = Object.freeze({
+  actions: ['stretch', 'snack', 'typing', 'phone'], // 必須全部通過
+  holdMs: 600,        // 每個動作需「連續穩定偵測」多久才算通過（0.6 秒）
+  doneDelayMs: 1500,  // 全部通過後停留多久（顯示「全部完成」）再進入故事說明
+  allowSkip: false,   // true：可按 Enter／點擊跳過（展示、除錯用）
 });
 
 // ---- 老闆／同事 ---------------------------------------------
@@ -150,7 +159,7 @@ export const ASSETS = Object.freeze({
 });
 
 const CONFIG = Object.freeze({
-  ACTIONS, ACTION_META, MODEL, SMOOTHING, VIDEO, CANVAS, TIMING, NPC, RULES,
+  ACTIONS, ACTION_META, MODEL, SMOOTHING, VIDEO, CANVAS, TIMING, CALIBRATION, NPC, RULES,
   ENDINGS, STORY, LEVELS, KEYS, ASSETS,
 });
 export default CONFIG;

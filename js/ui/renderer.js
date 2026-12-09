@@ -6,6 +6,7 @@ import { buildOfficeLayers, drawEndingArt, drawBoss, drawCoworker } from './plac
 import { createEffects } from './effects.js';
 import { createVideoPanel } from './video.js';
 import { createLevelView, splitLevelName, LEVEL_LAYOUT } from './level.js';
+import { drawPoseIcon } from './poseIcons.js';
 
 const CHECK_IDS = ['stretch', 'snack', 'typing', 'phone'];
 const ENDING_BG = { master: [255, 206, 92], normal: [140, 186, 245], fired: [110, 28, 40] };
@@ -156,15 +157,46 @@ export function createRenderer({ p, config, bus, assets }) {
     p.noStroke();
   }
 
+  // 進度圈：中間顯示「n / total」
+  function progressRing(cx, cy, r, n, total, color) {
+    const frac = total > 0 ? n / total : 0;
+    p.push();
+    p.noStroke();
+    fillC(p, C.paper);
+    p.circle(cx, cy, r * 2);
+    p.noFill();
+    p.strokeWeight(r * 0.18);
+    strokeC(p, C.idleSoft);
+    p.circle(cx, cy, r * 1.7);
+    strokeC(p, color);
+    p.strokeCap(p.ROUND);
+    if (frac > 0.002) p.arc(cx, cy, r * 1.7, r * 1.7, -p.HALF_PI, -p.HALF_PI + p.TWO_PI * Math.min(1, frac));
+    p.noStroke();
+    fillC(p, C.ink);
+    p.textAlign(p.CENTER, p.CENTER);
+    p.textStyle(p.BOLD);
+    p.textSize(r * 0.62);
+    p.text(`${n}/${total}`, cx, cy + 2);
+    p.pop();
+  }
+
   function drawCalibration(state, detection, video, ui, t) {
+    const cal = config.CALIBRATION || {};
+    const ids = state.calibrationRequired || CHECK_IDS;
+    const done = state.calibration || {};
+    const prog = state.calibrationProgress || {};
+    const n = ids.filter((id) => done[id]).length;
+    const complete = !!state.calibrationComplete || n === ids.length;
+    const holdSec = ((cal.holdMs ?? 1000) / 1000).toString();
+
     fillC(p, C.wall);
     p.rect(0, 0, W, H);
     fillC(p, C.wallDark, 90);
     for (let x = 0; x < W; x += 64) p.rect(x, 0, 28, H);
 
     text('使用者動作測試', 48, 56, 40, C.ink);
-    text('對著鏡頭做出下面四個動作，確認辨識正常', 50, 98, 20, C.inkSoft, { bold: false });
-    countdownRing(p, W - 168, 70, 46, state.phaseTimeLeft, state.phaseDuration, { color: C.fish }); // 右上角留給選單按鈕
+    text(`做出右邊四個動作（順序不拘），每個維持 ${holdSec} 秒，全部通過才會開始`, 50, 98, 20, C.inkSoft, { bold: false });
+    progressRing(W - 168, 70, 46, n, ids.length, complete ? C.good : C.fish); // 右上角留給選單按鈕
 
     // 大攝影機畫面
     const vx = 40;
@@ -173,8 +205,21 @@ export function createRenderer({ p, config, bus, assets }) {
     const vh = 480;
     const act = detection?.action || 'idle';
     const type = meta[act]?.type || 'idle';
-    panel(p, vx - 8, vy - 8, vw + 16, vh + 16, { fill: TYPE_COLOR[type], r: 24, shadow: 8 });
+    panel(p, vx - 8, vy - 8, vw + 16, vh + 16, { fill: complete ? C.good : TYPE_COLOR[type], r: 24, shadow: 8 });
     ctx.videoPanel.draw(video, vx, vy, vw, vh, { r: 16, pose: detection?.pose, debug: ui.debug });
+
+    if (complete) {
+      // 全部通過
+      const pop = 1 + 0.04 * Math.sin(t * 8);
+      p.push();
+      p.translate(vx + vw / 2, vy + vh / 2);
+      p.scale(pop);
+      panel(p, -210, -60, 420, 120, { fill: C.good, r: 28, shadow: 8 });
+      checkMark(-150, 0, 2, C.white);
+      text('偵測完成！', -100, -12, 40, C.white);
+      text('準備開始遊戲⋯', -98, 30, 20, C.white, { bold: false });
+      p.pop();
+    }
 
     text('小提示：上半身完整入鏡、光線充足，動作做大一點', vx, vy + vh + 46, 20, C.inkSoft, { bold: false });
 
@@ -192,33 +237,55 @@ export function createRenderer({ p, config, bus, assets }) {
 
     // 動作清單
     let y = 284;
-    const done = state.calibration || {};
-    for (const id of CHECK_IDS) {
+    for (const id of ids) {
       const m = meta[id];
       if (!m) continue;
       const ok = !!done[id];
-      const active = act === id;
+      const active = act === id && !ok;
       const col = TYPE_COLOR[m.type];
+      const pr = ok ? 1 : Math.max(0, Math.min(1, prog[id] || 0));
       panel(p, rx, y, rw, 76, { fill: ok ? TYPE_SOFT[m.type] : C.paper, r: 18, shadow: 4, stroke: active ? col : null, sw: 4 });
-      // 勾選框
+
+      // 勾選框＋維持進度圈
+      const bx = rx + 40;
+      const by = y + 38;
       p.noStroke();
       fillC(p, ok ? col : C.idleSoft);
-      p.circle(rx + 40, y + 38, 40);
-      if (ok) checkMark(rx + 40, y + 38, 1.1, C.white);
-      else if (ui.detectorMode === 'keyboard') text(m.key, rx + 40, y + 39, 20, C.inkSoft, { h: p.CENTER });
-      text(m.label, rx + 74, y + 26, 24, C.ink);
+      p.circle(bx, by, 40);
+      if (!ok && pr > 0) {
+        p.noFill();
+        strokeC(p, col);
+        p.strokeWeight(5);
+        p.strokeCap(p.ROUND);
+        p.arc(bx, by, 48, 48, -p.HALF_PI, -p.HALF_PI + p.TWO_PI * pr);
+        p.noStroke();
+      }
+      if (ok) checkMark(bx, by, 1.1, C.white);
+      else if (ui.detectorMode === 'keyboard') text(m.key, bx, by + 1, 20, C.inkSoft, { h: p.CENTER });
+
+      // 姿勢小圖
+      const ix = rx + 76;
+      const is = 52;
+      p.noStroke();
+      fillC(p, C.white);
+      p.rect(ix, y + 12, is, is, 12);
+      drawPoseIcon(p, id, ix + is / 2, y + 12 + is / 2, is - 6, col);
+
+      const tx = ix + is + 14;
+      text(m.label, tx, y + 26, 24, C.ink);
       p.textStyle(p.NORMAL);
       fillC(p, C.inkSoft);
-      fitTextSize(p, m.hint, rw - 180, 17, 12);
+      const sub = ok ? '已通過' : active ? '維持住⋯' : m.hint;
+      fitTextSize(p, sub, rx + rw - 110 - tx, 17, 12);
       p.textAlign(p.LEFT, p.CENTER);
-      p.text(m.hint, rx + 74, y + 54);
+      if (ok) fillC(p, col);
+      p.text(sub, tx, y + 54);
       chip(p, rx + rw - 16, y + 22, m.type === 'slack' ? '摸魚' : '工作', { bg: col, size: 15, h: 30, align: 'right' });
       y += 86;
     }
-    const n = CHECK_IDS.filter((id) => done[id]).length;
-    text(`完成 ${n} / ${CHECK_IDS.length}`, rx + 4, 652, 22, n === CHECK_IDS.length ? C.good : C.ink);
-    text('Enter 跳過', W - 44, 652, 20, C.inkSoft, { h: p.RIGHT });
-    void t;
+    text(`完成 ${n} / ${ids.length}`, rx + 4, 652, 22, complete ? C.good : C.ink);
+    const footer = complete ? '全部通過，即將開始！' : cal.allowSkip ? 'Enter 跳過' : '全部通過後自動開始';
+    text(footer, W - 44, 652, 20, complete ? C.good : C.inkSoft, { h: p.RIGHT });
   }
 
   // ---- story ----------------------------------------------

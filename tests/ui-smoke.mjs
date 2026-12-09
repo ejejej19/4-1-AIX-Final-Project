@@ -86,7 +86,7 @@ async function main() {
   };
   const getState = () => page.evaluate(() => {
     const s = window.__fish?.game?.getState();
-    return s ? { phase: s.phase, levelIndex: s.levelIndex, npc: s.npc, actionType: s.actionType, ending: s.ending, score: s.score } : null;
+    return s ? { phase: s.phase, levelIndex: s.levelIndex, npc: s.npc, actionType: s.actionType, ending: s.ending, score: s.score, calibration: s.calibration, calibrationComplete: s.calibrationComplete } : null;
   });
   const waitPhase = async (phase, timeoutMs = 30000) => {
     const t0 = Date.now();
@@ -99,6 +99,23 @@ async function main() {
   };
   const key = (k) => page.keyboard.press(k);
 
+  // 動作測試不能跳過：依序做出四個動作，等每個都被勾選
+  const passCalibration = async ({ shotHalfway = false } = {}) => {
+    const steps = [['1', 'stretch'], ['3', 'typing'], ['2', 'snack'], ['4', 'phone']];
+    for (let i = 0; i < steps.length; i++) {
+      const [k, id] = steps[i];
+      await key(k);
+      const t = Date.now();
+      while (!(await getState())?.calibration?.[id]) {
+        if (Date.now() - t > 10000) throw new Error(`calibration stuck on ${id}`);
+        await sleep(60);
+      }
+      if (shotHalfway && i === 1) { await key('2'); await sleep(250); await shot('calibration'); }
+    }
+    await sleep(200);
+    await shot('calibration-complete');
+  };
+
   await page.goto(base + 'index.html' + URL_QUERY);
   await page.waitForFunction(() => window.__fish?.game, null, { timeout: 30000 });
   await sleep(1200);
@@ -107,11 +124,7 @@ async function main() {
   // 第一輪：正常遊玩
   await key('Space');
   await waitPhase('calibration');
-  await key('1'); await sleep(550);
-  await key('3'); await sleep(550);
-  await shot('calibration');
-  await key('2'); await sleep(450);
-  await key('4');
+  await passCalibration({ shotHalfway: true });
 
   await waitPhase('story');
   await sleep(1300);
@@ -184,7 +197,8 @@ async function main() {
   for (let i = 0; i < 200; i++) {
     const s = await getState();
     if (s.phase === 'level' || s.phase === 'ending') break;
-    if (['calibration', 'story', 'levelIntro'].includes(s.phase)) await key('Enter');
+    if (s.phase === 'calibration' && !s.calibrationComplete) await passCalibration();
+    if (['story', 'levelIntro'].includes(s.phase)) await key('Enter');
     await sleep(150);
   }
   await key('1');

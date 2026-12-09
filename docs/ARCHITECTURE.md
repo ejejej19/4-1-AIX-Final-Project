@@ -63,7 +63,10 @@
     timeLeftMs: number,      // 該狀態剩餘時間
     graceLeftMs: number,     // present 時剩餘寬限
   },
-  calibration: { [actionId]: boolean }, // 動作測試階段已成功做出的動作
+  calibration: { [actionId]: boolean }, // 動作測試階段已通過的動作
+  calibrationRequired: string[],        // 必須通過的動作（CALIBRATION.actions）
+  calibrationProgress: { [actionId]: number }, // 0~1，目前維持進度（通過 = 1）
+  calibrationComplete: boolean,         // 全部通過（停留 doneDelayMs 後進入 story）
   caught: boolean,
   caughtBy: null | 'boss',
   ending: null | 'master' | 'normal' | 'fired',
@@ -96,14 +99,16 @@ createDetector({ video, config, bus, mode }) → {
 createGame({ bus, config, rng }) → {
   update(dtMs, detection),
   getState(): GameState,
-  handleKey(key): boolean,  // title：空白／Enter 開始；calibration/story/levelIntro：Enter 跳過
+  handleKey(key): boolean,  // title：空白／Enter 開始；story/levelIntro：Enter 跳過；calibration 只有 CALIBRATION.allowSkip 時可跳過
   start(),                  // title → calibration
   reset(),                  // 回到 title
 }
 ```
 
 規則：
-1. 流程：title → calibration(10s) → story(10s) → 每關 [levelIntro → level] → ending(10s) → title
+1. 流程：title → calibration（無時間限制）→ story(10s) → 每關 [levelIntro → level] → ending(10s) → title
+   - calibration：`CALIBRATION.actions` 每個動作都要 stable 且連續維持 `holdMs` 才通過（換動作則該動作進度歸零），
+     每通過一個發 `calibration:pass { action, done, total }`；全部通過後停留 `doneDelayMs` 自動進入 story
 2. level 中，stable 的 slack 動作每秒加 `ACTION_META[a].pointsPerSecond` 分
 3. 老闆／同事：`warning`（預警 `NPC.warningMs`）→ `present`（寬限 `NPC.graceMs` 後開始判定）→ 離開
 4. 老闆在場、寬限已過、動作為 slack → 抓包 → 直接進 ending（fired）。idle 依 `RULES.idleIsSafe`

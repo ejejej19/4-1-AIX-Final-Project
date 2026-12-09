@@ -6,7 +6,7 @@ export const PHASES = Object.freeze(['title', 'calibration', 'story', 'levelIntr
 export function phaseDurationMs(phase, levelIndex, config) {
   const level = config.LEVELS[levelIndex];
   switch (phase) {
-    case 'calibration': return config.TIMING.calibration * 1000;
+    case 'calibration': return Infinity; // 動作全部通過才結束（見 game/index.js）
     case 'story': return config.TIMING.story * 1000;
     case 'levelIntro': return (level?.introSeconds ?? 0) * 1000;
     case 'level': return (level?.duration ?? 0) * 1000;

@@ -72,6 +72,21 @@ function skipToLevel(game, idle = det('idle')) {
   runUntil(game, (st) => st.phase === 'level', idle);
 }
 
+/** 依序做出動作測試要求的四個動作，並等「全部完成」的停留時間結束 */
+function passCalibration(game, cal = CONFIG.CALIBRATION) {
+  assert.equal(game.getState().phase, 'calibration');
+  const steps = (ms) => Math.ceil(ms / 16) * 16 + 32; // 保持 16ms 對齊
+  for (const id of cal.actions) run(game, steps(cal.holdMs), det(id));
+  run(game, steps(cal.doneDelayMs), det('idle'));
+  assert.notEqual(game.getState().phase, 'calibration');
+}
+
+/** start() 並通過動作測試 */
+function startGame(game) {
+  game.start();
+  passCalibration(game);
+}
+
 // ---- scheduler ----------------------------------------------------
 describe('npcScheduler', () => {
   const N = CONFIG.NPC;
@@ -171,7 +186,7 @@ describe('createGame', () => {
   test('happy path with real config: full flow, ending normal, then back to title', () => {
     const bus = fakeBus();
     const game = createGame({ bus, config: CONFIG, rng: seededRng(1) });
-    game.start();
+    startGame(game);
     // 整場都工作（typing）：不會被抓、分數只有 work bonus
     runUntil(game, (st) => st.phase === 'ending', det('typing'), 33);
     const st = game.getState();
@@ -203,7 +218,7 @@ describe('createGame', () => {
   test('master ending: slack with NPC-aware switching on real config', () => {
     const bus = fakeBus();
     const game = createGame({ bus, config: CONFIG, rng: seededRng(3) });
-    game.start();
+    startGame(game);
     // 聰明玩家：NPC 預警或在場就打字，否則伸懶腰
     const smart = (st) => (st.npc.status === 'none' ? det('stretch') : det('typing'));
     runUntil(game, (st) => st.phase === 'ending', smart, 33);
@@ -219,7 +234,7 @@ describe('createGame', () => {
     const game = createGame({ bus, config: makeConfig({ levels: [
       { id: 'T', name: 't', goal: '', duration: 10, introSeconds: 0, npc: { boss: 0, coworker: 0 } },
     ] }) });
-    game.start();
+    startGame(game);
     skipToLevel(game);
     run(game, 5000, det('snack'), 16);
     const st = game.getState();
@@ -233,7 +248,7 @@ describe('createGame', () => {
 
   test('unstable detection does not score', () => {
     const game = createGame({ bus: fakeBus(), config: makeConfig() });
-    game.start();
+    startGame(game);
     skipToLevel(game);
     run(game, 2000, det('stretch', false));
     assert.equal(game.getState().score, 0);
@@ -242,7 +257,7 @@ describe('createGame', () => {
 
   test('no scoring outside level phase', () => {
     const game = createGame({ bus: fakeBus(), config: makeConfig() });
-    game.start();
+    startGame(game);
     run(game, 1500, det('stretch')); // calibration + part of story
     assert.equal(game.getState().score, 0);
   });
@@ -257,7 +272,7 @@ describe('createGame', () => {
     const bus = fakeBus();
     const config = oneNpc('boss');
     const game = createGame({ bus, config, rng: seededRng(5) });
-    game.start();
+    startGame(game);
     skipToLevel(game);
     const [visit] = game.getSchedule()[0];
     assert.equal(visit.who, 'boss');
@@ -283,7 +298,7 @@ describe('createGame', () => {
 
   test('caught even with one huge dt step', () => {
     const game = createGame({ bus: fakeBus(), config: oneNpc('boss'), rng: seededRng(5) });
-    game.start();
+    startGame(game);
     skipToLevel(game);
     game.update(60000, det('stretch'));
     assert.equal(game.getState().ending, 'fired');
@@ -293,7 +308,7 @@ describe('createGame', () => {
     const bus = fakeBus();
     const config = oneNpc('boss');
     const game = createGame({ bus, config, rng: seededRng(9) });
-    game.start();
+    startGame(game);
     skipToLevel(game);
     const [visit] = game.getSchedule()[0];
     const switchAt = visit.enterAt + config.NPC.graceMs - 50; // 寬限快結束才換
@@ -315,7 +330,7 @@ describe('createGame', () => {
   test('idle is safe when idleIsSafe=true, caught when false', () => {
     for (const idleIsSafe of [true, false]) {
       const game = createGame({ bus: fakeBus(), config: oneNpc('boss', { idleIsSafe }), rng: seededRng(11) });
-      game.start();
+      startGame(game);
       skipToLevel(game);
       runUntil(game, (st) => st.phase !== 'level', det('idle'));
       assert.equal(game.getState().ending, idleIsSafe ? 'normal' : 'fired');
@@ -324,7 +339,7 @@ describe('createGame', () => {
 
   test('unstable slack in front of boss counts as idle (safe)', () => {
     const game = createGame({ bus: fakeBus(), config: oneNpc('boss'), rng: seededRng(11) });
-    game.start();
+    startGame(game);
     skipToLevel(game);
     runUntil(game, (st) => st.phase !== 'level', det('stretch', false));
     assert.equal(game.getState().caught, false);
@@ -336,7 +351,7 @@ describe('createGame', () => {
       levels: [{ id: 'C', name: 'c', goal: '', duration: 20, introSeconds: 0, npc: { boss: 0, coworker: 2 } }],
     });
     const game = createGame({ bus, config, rng: seededRng(13) });
-    game.start();
+    startGame(game);
     skipToLevel(game);
     assert.equal(game.getSchedule()[0].length, 2);
     runUntil(game, (st) => st.phase !== 'level', det('stretch'), 16);
@@ -344,8 +359,8 @@ describe('createGame', () => {
     assert.equal(pens.length, 2, 'once per visit');
     assert.ok(pens.every((p) => p.reason === 'coworker' && p.amount === config.RULES.coworkerPenalty));
     assert.equal(game.getState().caught, false);
-    // 20s × 10 分 − 2 × 30
-    assert.equal(game.getState().score, 200 - 60);
+    // 20s × 10 分 − 2 × 30（±1：16ms 步長與階段邊界不一定對齊）
+    assert.ok(Math.abs(game.getState().score - (200 - 60)) <= 1, `score ${game.getState().score}`);
 
     // 分數不會小於 0：扣分大於現有分數 → 歸零，amount 為實際扣掉的分數
     const bus2 = fakeBus();
@@ -353,7 +368,7 @@ describe('createGame', () => {
       rules: { coworkerPenalty: 1000 },
       levels: [{ id: 'C', name: 'c', goal: '', duration: 20, introSeconds: 0, npc: { boss: 0, coworker: 1 } }],
     }), rng: seededRng(13) });
-    game2.start();
+    startGame(game2);
     skipToLevel(game2);
     let before = null;
     runUntil(game2, (st) => {
@@ -371,7 +386,7 @@ describe('createGame', () => {
     const bus = fakeBus();
     const config = oneNpc('coworker');
     const game = createGame({ bus, config, rng: seededRng(17) });
-    game.start();
+    startGame(game);
     skipToLevel(game);
     const [visit] = game.getSchedule()[0];
     const player = (st) => {
@@ -382,18 +397,67 @@ describe('createGame', () => {
     assert.equal(bus.of('score:penalty').length, 0);
   });
 
-  test('calibration marks stable actions only', () => {
-    const game = createGame({ bus: fakeBus(), config: makeConfig({ timing: { calibration: 5 } }) });
+  test('calibration: each required action must be stably held for holdMs', () => {
+    const bus = fakeBus();
+    const game = createGame({ bus, config: makeConfig() });
+    const cal = CONFIG.CALIBRATION;
     game.start();
-    game.update(100, det('stretch'));
-    game.update(100, det('typing', false));
-    game.update(100, det('phone'));
-    const c = game.getState().calibration;
-    assert.equal(c.stretch, true);
-    assert.equal(c.phone, true);
-    assert.equal(c.typing, false);
-    assert.equal(c.snack, false);
+    // 沒有時間限制：一直不動就一直停在動作測試
+    run(game, 60000, det('idle'));
+    assert.equal(game.getState().phase, 'calibration');
+    assert.equal(game.getState().phaseDuration, Infinity);
+
+    // 不穩定的偵測不算
+    run(game, cal.holdMs * 2, det('stretch', false));
+    assert.equal(game.getState().calibration.stretch, false);
+
+    // 維持不夠久就換動作 → 進度歸零
+    run(game, cal.holdMs / 2, det('stretch'));
+    const half = game.getState().calibrationProgress.stretch;
+    assert.ok(half > 0.4 && half < 0.6, `progress ${half}`);
+    run(game, 32, det('typing'));
+    assert.equal(game.getState().calibrationProgress.stretch, 0);
+
+    // 暫停（dt = 0）不會累積
+    game.update(0, det('stretch'));
+    game.update(0, det('stretch'));
+    assert.equal(game.getState().calibrationProgress.stretch, 0);
+
+    // 維持滿 holdMs → 通過，並發出 calibration:pass
+    run(game, cal.holdMs + 32, det('stretch'));
+    let st = game.getState();
+    assert.equal(st.calibration.stretch, true);
+    assert.equal(st.calibrationProgress.stretch, 1);
+    assert.equal(st.calibrationComplete, false);
+    assert.deepEqual(bus.of('calibration:pass')[0], { action: 'stretch', done: 1, total: cal.actions.length });
+
+    // 已通過的動作不會被取消
+    run(game, 500, det('idle'));
+    assert.equal(game.getState().calibration.stretch, true);
+
+    // 做完其他三個 → complete，但先停留 doneDelayMs
+    for (const id of ['snack', 'typing', 'phone']) run(game, cal.holdMs + 32, det(id));
+    st = game.getState();
+    assert.equal(st.calibrationComplete, true);
+    assert.equal(st.phase, 'calibration');
+    assert.deepEqual(st.calibrationRequired, cal.actions);
+    run(game, cal.doneDelayMs + 32, det('idle'));
+    assert.equal(game.getState().phase, 'story');
+    assert.equal(bus.of('calibration:pass').length, cal.actions.length);
     assert.equal(game.getState().score, 0);
+  });
+
+  test('calibration cannot be skipped unless allowSkip', () => {
+    const game = createGame({ bus: fakeBus(), config: makeConfig() });
+    game.start();
+    assert.equal(game.handleKey('Enter'), false);
+    assert.equal(game.handleKey(' '), false);
+    assert.equal(game.getState().phase, 'calibration');
+
+    const skippable = createGame({ bus: fakeBus(), config: { ...makeConfig(), CALIBRATION: { ...CONFIG.CALIBRATION, allowSkip: true } } });
+    skippable.start();
+    assert.equal(skippable.handleKey('Enter'), true);
+    assert.equal(skippable.getState().phase, 'story');
   });
 
   test('key handling', () => {
@@ -405,7 +469,8 @@ describe('createGame', () => {
     assert.equal(game.handleKey(' '), true);
     assert.equal(game.getState().phase, 'calibration');
     assert.equal(game.handleKey('3'), false);
-    assert.equal(game.handleKey('Enter'), true);
+    assert.equal(game.handleKey('Enter'), false, 'calibration cannot be skipped');
+    passCalibration(game);
     assert.equal(game.getState().phase, 'story');
     assert.equal(game.handleKey(' '), true);
     assert.equal(game.getState().phase, 'levelIntro');
@@ -426,7 +491,7 @@ describe('createGame', () => {
   test('reset returns to title with fresh state; start re-plans', () => {
     const bus = fakeBus();
     const game = createGame({ bus, config: CONFIG, rng: seededRng(21) });
-    game.start();
+    startGame(game);
     skipToLevel(game);
     run(game, 2000, det('stretch'));
     assert.ok(game.getState().score > 0);
@@ -457,7 +522,7 @@ describe('createGame', () => {
   test('one huge update runs the whole game in order', () => {
     const bus = fakeBus();
     const game = createGame({ bus, config: CONFIG, rng: seededRng(4) });
-    game.start();
+    startGame(game);
     const n = game.getSchedule().reduce((a, p) => a + p.length, 0); // 回標題後排程會清空，先記下
     game.update(10 * 60 * 1000, det('typing'));
     assert.equal(game.getState().phase, 'title');

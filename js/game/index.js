@@ -33,6 +33,8 @@ export function createGame({ bus, config, rng = Math.random } = {}) {
       currentAction: 'idle',
       actionType: 'idle',
       calibration,
+      calibrationHoldMs: {},  // 各動作目前連續穩定偵測的時間
+      calibrationDoneMs: 0,   // 全部通過後經過的時間
       caught: false,
       caughtBy: null,
       ending: null,
@@ -156,16 +158,47 @@ export function createGame({ bus, config, rng = Math.random } = {}) {
     }
   }
 
+  // ---- 使用者動作測試 ----------------------------------------------
+  const CAL = {
+    actions: ['stretch', 'snack', 'typing', 'phone'],
+    holdMs: 1000,
+    doneDelayMs: 1500,
+    allowSkip: false,
+    ...(config.CALIBRATION || {}),
+  };
+  const calibrationComplete = () => CAL.actions.every((id) => s.calibration[id]);
+
+  /** 每個動作要連續穩定偵測 holdMs 才通過；全部通過後 doneDelayMs 自動進入下一步。
+   *  回傳 true 代表已切換階段（這一幀剩下的時間丟棄）。 */
+  function updateCalibration(dt, detection) {
+    if (dt <= 0) return false; // 暫停中
+    const action = detection?.stable ? detection.action : null;
+    for (const id of CAL.actions) {
+      if (s.calibration[id]) continue;
+      s.calibrationHoldMs[id] = id === action ? (s.calibrationHoldMs[id] || 0) + dt : 0;
+      if (s.calibrationHoldMs[id] >= CAL.holdMs) {
+        s.calibration[id] = true;
+        emit('calibration:pass', { action: id, done: CAL.actions.filter((a) => s.calibration[a]).length, total: CAL.actions.length });
+      }
+    }
+    if (!calibrationComplete()) return false;
+    s.calibrationDoneMs += dt;
+    s.elapsedMs += dt;
+    if (s.calibrationDoneMs < CAL.doneDelayMs) return false;
+    advancePhase();
+    return true;
+  }
+
   // ---- 公開介面 ----------------------------------------------------
   function update(dtMs, detection) {
     s.currentAction = adoptAction(detection, META);
     s.actionType = actionTypeOf(s.currentAction, META);
 
-    if (s.phase === 'calibration' && detection?.stable && META[detection.action]) {
-      s.calibration[detection.action] = true;
-    }
-
     let remaining = Number.isFinite(dtMs) && dtMs > 0 ? dtMs : 0;
+    if (s.phase === 'calibration') {
+      updateCalibration(remaining, detection);
+      return;
+    }
     if (!settle()) return;
     while (remaining > 0) {
       const boundary = nextBoundary();
@@ -179,12 +212,7 @@ export function createGame({ bus, config, rng = Math.random } = {}) {
         s.elapsedMs += remaining;
         remaining = 0;
       }
-      const startedPhase = s.phase;
       if (!settle()) return;
-      // 進入新階段時如果是 calibration，這一幀的偵測也要算
-      if (s.phase !== startedPhase && s.phase === 'calibration' && detection?.stable && META[detection.action]) {
-        s.calibration[detection.action] = true;
-      }
     }
   }
 
@@ -217,6 +245,11 @@ export function createGame({ bus, config, rng = Math.random } = {}) {
       actionType: s.actionType,
       npc,
       calibration: { ...s.calibration },
+      calibrationRequired: [...CAL.actions],
+      calibrationProgress: Object.fromEntries(CAL.actions.map((id) => [
+        id, s.calibration[id] ? 1 : Math.min(1, (s.calibrationHoldMs[id] || 0) / Math.max(1, CAL.holdMs)),
+      ])),
+      calibrationComplete: calibrationComplete(),
       caught: s.caught,
       caughtBy: s.caughtBy,
       ending: s.ending,
@@ -251,6 +284,9 @@ export function createGame({ bus, config, rng = Math.random } = {}) {
     switch (s.phase) {
       case 'title': start(); return true;
       case 'calibration':
+        // 預設不能跳過：四個動作都要被偵測到（CALIBRATION.allowSkip 可開啟）
+        if (!CAL.allowSkip) return false;
+        advancePhase(); return true;
       case 'story':
       case 'levelIntro':
         advancePhase(); return true;

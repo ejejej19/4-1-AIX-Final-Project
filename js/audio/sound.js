@@ -188,6 +188,8 @@ export function createSound({ bus, config } = {}) {
       play('score');
     });
     bus.on('score:penalty', () => play('penalty'));
+    // 動作測試：每通過一個動作叮一聲，全部通過時播放開場音效
+    bus.on('calibration:pass', ({ done, total } = {}) => play(done >= total ? 'levelStart' : 'score'));
     bus.on('phase:change', ({ phase } = {}) => { if (phase === 'level') play('levelStart'); });
     bus.on('game:end', ({ ending } = {}) => play(ending === 'fired' ? 'endingBad' : 'endingGood'));
   }

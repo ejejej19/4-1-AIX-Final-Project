@@ -1,0 +1,1 @@
+{"tfjsVersion":"1.7.4","tmVersion":"0.8.6","packageVersion":"0.8.6","packageName":"@teachablemachine/pose","timeStamp":"2026-12-09T07:48:27.076Z","userMetadata":{},"modelName":"my-pose-model","labels":["伸懶腰","偷吃零食","打字","講電話","無動作"],"modelSettings":{"posenet":{"architecture":"MobileNetV1","outputStride":16,"inputResolution":257,"multiplier":0.75}}}

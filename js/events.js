@@ -3,6 +3,7 @@
 // 事件一覽（payload 形狀見 docs/ARCHITECTURE.md）：
 //   phase:change    { phase, prevPhase, levelIndex }
 //   action:change   { action, prevAction }          ← detection 發出（stable 動作改變時）
+//   calibration:pass { action, done, total }        ← game 發出（動作測試通過一個動作）
 //   npc:warning     { who }                         ← game 發出
 //   npc:enter       { who }
 //   npc:leave       { who }
